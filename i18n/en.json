@@ -47,7 +47,7 @@
         "tabPaste": "Config",
         "namePlaceholder": "Profile name (optional, e.g. Netherlands)",
         "linkPlaceholder": "Paste vless://, trojan://, ss://, hy2://, vmess://, tuic://, wireguard:// or subscription URL (https://... / happ://add/...)",
-        "singboxHint": "VLESS / Trojan / SS / Hysteria2 links require sing-box:",
+        "singboxHint": "VLESS, Trojan, Shadowsocks, and Hysteria2 links require sing-box. Install it via your distribution's package manager.",
         "submitLink": "Add from link",
         "pathPlaceholder": "Path to .conf or .ovpn (e.g. ~/Downloads/wg0.conf)",
         "foundLocal": "Found in Downloads & home folder:",
@@ -64,6 +64,8 @@
         "errEmpty": "Paste a WireGuard or OpenVPN configuration first.",
         "errTooLarge": "Config file is too large.",
         "errBadLink": "No supported VPN links found (vless://, vmess://, trojan://, ss://, hy2://, tuic://, wireguard://).",
+        "errUnsupportedTransport": "Transport \"{name}\" is not supported by sing-box.",
+        "errUnsupportedPlugin": "Shadowsocks plugin links are not supported by sing-box.",
         "errSubFetch": "Could not download subscription link.",
         "errNoNetwork": "Network permission is required to download subscription links.",
         "errGeneric": "Could not import VPN profile."
@@ -77,7 +79,8 @@
         "toggleFailed": "Could not change VPN state.",
         "noProfiles": "No VPN profiles found.",
         "deleteFailed": "Could not delete VPN profile.",
-        "singboxMissing": "Install sing-box to connect VLESS / Trojan / Shadowsocks / Hysteria2 links (sudo pacman -S sing-box).",
-        "authCancelled": "Authentication cancelled."
+        "singboxMissing": "Install sing-box from your package manager to connect VLESS / Trojan / Shadowsocks / Hysteria2 links.",
+        "authCancelled": "Authentication cancelled.",
+        "stopFailed": "Could not stop sing-box tunnel. It is still running."
     }
 }

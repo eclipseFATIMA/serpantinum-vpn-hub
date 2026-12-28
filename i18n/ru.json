@@ -47,7 +47,7 @@
         "tabPaste": "Конфиг",
         "namePlaceholder": "Название профиля (необязательно, напр. Нидерланды)",
         "linkPlaceholder": "Вставьте vless://, trojan://, ss://, hy2://, vmess://, tuic://, wireguard:// или URL подписки (https://... / happ://add/...)",
-        "singboxHint": "Для ссылок VLESS / Trojan / SS / Hysteria2 нужен sing-box:",
+        "singboxHint": "Для ссылок VLESS, Trojan, Shadowsocks и Hysteria2 требуется sing-box. Установите его через пакетный менеджер вашего дистрибутива.",
         "submitLink": "Добавить по ссылке",
         "pathPlaceholder": "Путь к .conf или .ovpn (напр. ~/Downloads/wg0.conf)",
         "foundLocal": "Найдено в Загрузках и домашней папке:",
@@ -64,6 +64,8 @@
         "errEmpty": "Сначала вставьте текст конфигурации WireGuard или OpenVPN.",
         "errTooLarge": "Файл конфигурации слишком большой.",
         "errBadLink": "Поддерживаемые VPN-ссылки не найдены (vless://, vmess://, trojan://, ss://, hy2://, tuic://, wireguard://).",
+        "errUnsupportedTransport": "Транспорт «{name}» не поддерживается sing-box.",
+        "errUnsupportedPlugin": "Ссылки Shadowsocks с плагинами не поддерживаются sing-box.",
         "errSubFetch": "Не удалось загрузить ссылку подписки.",
         "errNoNetwork": "Для загрузки ссылки подписки требуется разрешение «Сеть».",
         "errGeneric": "Не удалось импортировать VPN-профиль."
@@ -77,7 +79,8 @@
         "toggleFailed": "Не удалось переключить VPN.",
         "noProfiles": "VPN-профили не найдены.",
         "deleteFailed": "Не удалось удалить VPN-профиль.",
-        "singboxMissing": "Установите sing-box для подключения по ссылкам VLESS / Trojan / Shadowsocks / Hysteria2 (sudo pacman -S sing-box).",
-        "authCancelled": "Аутентификация отменена."
+        "singboxMissing": "Установите sing-box через пакетный менеджер для подключения по ссылкам VLESS / Trojan / Shadowsocks / Hysteria2.",
+        "authCancelled": "Аутентификация отменена.",
+        "stopFailed": "Не удалось остановить туннель sing-box — процесс всё ещё работает."
     }
 }
