@@ -33,8 +33,6 @@ PluginMain {
     property bool importing: false
     property string importError: ""
     property bool singboxInstalled: false
-    readonly property string singboxInstallCmd: "sudo pacman -S sing-box"
-    property bool singboxCmdCopied: false
 
     // External IP & geo state
     property string publicIp: ""
@@ -64,7 +62,10 @@ PluginMain {
     property bool _userToggling: false
     property bool _statusInFlight: false
     property bool _ipInitialFetched: false
+    property bool _unloaded: false
     property var _life: ({ alive: true })
+    property string _stdinPayload: ""
+    property var _stdinCallback: null
 
     readonly property string effectiveCountryCode: {
         if (activeProfile && activeProfile.countryCode) return String(activeProfile.countryCode).toUpperCase();
@@ -98,14 +99,6 @@ PluginMain {
         plugin.exec(["wl-copy", "--", String(text)], null);
         ipCopied = true;
         ipCopiedTimer.restart();
-        return true;
-    }
-
-    function copySingboxCmd() {
-        if (!plugin || !canExec) return false;
-        plugin.exec(["wl-copy", "--", singboxInstallCmd], null);
-        singboxCmdCopied = true;
-        singboxCopiedTimer.restart();
         return true;
     }
 
@@ -192,8 +185,8 @@ PluginMain {
             var nextActiveName = nextActive ? String(nextActive.name || "") : "";
             var nextIface = String(data.iface || "");
 
-            // Detect unexpected VPN drop
-            if (_initialized && _wasConnected && !nextConnected && !_userToggling && notifyOnDrop && plugin) {
+            // Detect unexpected VPN drop (never while a user toggle/disconnect is in flight)
+            if (_initialized && _wasConnected && !nextConnected && !_userToggling && !busy && notifyOnDrop && plugin) {
                 var title = _t("notif.droppedTitle", "VPN disconnected");
                 var body = _t("notif.droppedBody", "{name} disconnected unexpectedly.").replace("{name}", _lastActiveName || "VPN");
                 plugin.notify(title, body, { icon: "network-vpn-disconnected" });
@@ -282,6 +275,11 @@ PluginMain {
             ipLoading = false;
             return;
         }
+        // Clear previous IP/country first so stale values never remain if both services fail
+        publicIp = "";
+        countryCode = "";
+        countryName = "";
+        cityName = "";
         ipLoading = true;
         var guard = _life;
         plugin.fetch("https://ipwho.is/", { timeout: 8000 }, function (status, text, json) {
@@ -357,6 +355,7 @@ PluginMain {
             if (!guard.alive) return;
             busy = false;
             busyProfileId = "";
+            _markUserToggle();
             if (code !== 0) {
                 var errMsg = "";
                 try {
@@ -365,9 +364,11 @@ PluginMain {
                 } catch (e) {}
                 if (errMsg === "singbox_missing") {
                     singboxInstalled = false;
-                    actionError = _t("error.singboxMissing", "Install sing-box to connect VLESS / Trojan / Shadowsocks / Hysteria2 links (sudo pacman -S sing-box).");
+                    actionError = _t("error.singboxMissing", "Install sing-box from your package manager to connect VLESS / Trojan / Shadowsocks / Hysteria2 links.");
                 } else if (errMsg === "auth_cancelled") {
                     actionError = _t("error.authCancelled", "Authentication cancelled.");
+                } else if (errMsg === "stop_failed") {
+                    actionError = _t("error.stopFailed", "Could not stop sing-box tunnel. It is still running.");
                 } else {
                     actionError = errMsg !== "" ? errMsg : _t("error.toggleFailed", "Could not change VPN state.");
                 }
@@ -393,8 +394,24 @@ PluginMain {
         if (c === "empty_config") return _t("import.errEmpty", "Paste a WireGuard or OpenVPN configuration first.");
         if (c === "file_too_large") return _t("import.errTooLarge", "Config file is too large.");
         if (c === "no_valid_links") return _t("import.errBadLink", "No supported VPN links found (vless://, vmess://, trojan://, ss://, hy2://, tuic://, wireguard://).");
+        if (c.indexOf("unsupported_transport:") === 0) {
+            var trName = c.slice("unsupported_transport:".length);
+            return _t("import.errUnsupportedTransport", "Transport \"{name}\" is not supported by sing-box.").replace("{name}", trName);
+        }
+        if (c === "unsupported_ss_plugin") return _t("import.errUnsupportedPlugin", "Shadowsocks plugin links are not supported by sing-box.");
         if (c === "sub_fetch_failed") return _t("import.errSubFetch", "Could not download subscription link.");
         return c !== "" ? c : _t("import.errGeneric", "Could not import VPN profile.");
+    }
+
+    function _runStdinBackend(argv, payloadText, cb) {
+        if (!canExec || importProc.running) {
+            if (cb) cb(-1, "");
+            return;
+        }
+        _stdinPayload = String(payloadText || "");
+        _stdinCallback = cb;
+        importProc.command = argv;
+        importProc.running = true;
     }
 
     function importLinkOrSub(rawInput, displayName, onDone) {
@@ -447,7 +464,7 @@ PluginMain {
 
     function _submitLinksPayload(displayName, payloadText, onDone) {
         var guard = _life;
-        plugin.exec(["python3", backendPath, "import-links", plugin.dataDir, displayName, payloadText], function (code, stdout) {
+        _runStdinBackend(["python3", backendPath, "import-links", plugin.dataDir, displayName, "--stdin"], payloadText, function (code, stdout) {
             if (!guard.alive) return;
             importing = false;
             var res = null;
@@ -531,7 +548,7 @@ PluginMain {
         }
         importing = true;
         var guard = _life;
-        plugin.exec(["python3", backendPath, "import-text", String(displayName || "").trim(), txt], function (code, stdout) {
+        _runStdinBackend(["python3", backendPath, "import-text", String(displayName || "").trim(), "--stdin"], txt, function (code, stdout) {
             if (!guard.alive) return;
             importing = false;
             var res = null;
@@ -633,15 +650,33 @@ PluginMain {
         function refresh() { root.refreshNow(); return "ok"; }
     }
 
+    // Stdin-enabled Process for importing secrets (WireGuard keys, VPN links) without exposing them in argv
+    Process {
+        id: importProc
+        stdinEnabled: true
+        stdout: StdioCollector { id: importOut }
+        onStarted: {
+            write(JSON.stringify({ payload: root._stdinPayload }) + "\n");
+            root._stdinPayload = "";
+        }
+        onExited: function (exitCode) {
+            var cb = root._stdinCallback;
+            var text = importOut.text;
+            root._stdinCallback = null;
+            if (cb && root._life.alive) cb(exitCode, text);
+        }
+    }
+
     // Event-driven kernel interface monitor (zero idle polling when VPN is off)
+    // Matches both named VPN interfaces and POINTOPOINT interfaces (e.g. NetworkManager WireGuard named "Berlin")
     Process {
         id: linkMonitor
         command: ["ip", "-o", "monitor", "link"]
-        running: root.canExec && root._life.alive
+        running: root.canExec && !root._unloaded
         stdout: SplitParser {
             onRead: function (line) {
                 if (!root._life.alive) return;
-                if (/\b(wg|tun|tap|tailscale|mullvad|ppp|utun|sing|sb-)/i.test(line)) {
+                if (/\b(wg|tun|tap|tailscale|mullvad|ppp|utun|sing|sb-|POINTOPOINT)/i.test(line)) {
                     statusDebounceTimer.restart();
                 }
             }
@@ -683,13 +718,6 @@ PluginMain {
         onTriggered: root.ipCopied = false
     }
 
-    Timer {
-        id: singboxCopiedTimer
-        interval: 2000
-        repeat: false
-        onTriggered: root.singboxCmdCopied = false
-    }
-
     // Live RX/TX traffic ticker runs ONLY when VPN is active AND (popup is open OR speed is shown in bar)
     Timer {
         id: statsTimer
@@ -701,7 +729,6 @@ PluginMain {
 
     onCanExecChanged: {
         if (!canExec) {
-            linkMonitor.running = false;
             profiles = [];
             activeProfile = null;
             connected = false;
@@ -745,14 +772,13 @@ PluginMain {
     }
 
     onUnloading: {
+        _unloaded = true;
         _life.alive = false;
-        linkMonitor.running = false;
         statusDebounceTimer.stop();
         ipSettleTimer.stop();
         pingSettleTimer.stop();
         userToggleResetTimer.stop();
         ipCopiedTimer.stop();
-        singboxCopiedTimer.stop();
         statsTimer.stop();
         if (plugin && canExec && activeProfile && String(activeProfile.id || "").indexOf("link:") === 0) {
             plugin.exec(["python3", backendPath, "disconnect", activeProfile.id, plugin.dataDir], null);

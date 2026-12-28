@@ -24,8 +24,6 @@ Popup {
     readonly property bool importing: main ? !!main.importing : false
     readonly property string importError: main ? String(main.importError || "") : ""
     readonly property bool singboxInstalled: main ? !!main.singboxInstalled : false
-    readonly property string singboxInstallCmd: main ? String(main.singboxInstallCmd || "sudo pacman -S sing-box") : "sudo pacman -S sing-box"
-    readonly property bool singboxCmdCopied: main ? !!main.singboxCmdCopied : false
 
     readonly property string publicIp: main ? String(main.publicIp || "") : ""
     readonly property string flag: main ? String(main.effectiveFlag || "") : ""
@@ -736,65 +734,25 @@ Popup {
                         cornerRadius: root.cornerRadius
                     }
 
-                    // Helpful sing-box install hint when sing-box is not yet installed
+                    // Helpful distro-neutral sing-box install hint when sing-box is not yet installed
                     Rectangle {
                         visible: !root.singboxInstalled
                         Layout.fillWidth: true
-                        implicitHeight: sbCol.implicitHeight + Math.round(root.s(14))
+                        implicitHeight: sbHintTxt.implicitHeight + Math.round(root.s(12))
                         radius: root.cornerRadius
                         color: root.themeObj ? root.themeObj.surface0 : "#313244"
 
-                        ColumnLayout {
-                            id: sbCol
+                        PluginText {
+                            id: sbHintTxt
                             anchors.fill: parent
-                            anchors.margins: Math.round(root.s(7))
+                            anchors.margins: Math.round(root.s(6))
                             anchors.leftMargin: Math.round(root.s(10))
-                            anchors.rightMargin: Math.round(root.s(8))
-                            spacing: Math.round(root.s(4))
-
-                            PluginText {
-                                Layout.fillWidth: true
-                                text: root.t("import.singboxHint", "VLESS / Trojan / SS / Hysteria2 links require sing-box:")
-                                textFormat: Text.PlainText
-                                font.pixelSize: Math.round(root.s(10))
-                                color: root.themeObj ? root.themeObj.subtext0 : "#a6adc8"
-                                wrapMode: Text.Wrap
-                            }
-
-                            Rectangle {
-                                Layout.fillWidth: true
-                                implicitHeight: sbCmdRow.implicitHeight + Math.round(root.s(8))
-                                radius: root.cornerRadius
-                                color: root.themeObj ? root.themeObj.surface1 : "#45475a"
-
-                                RowLayout {
-                                    id: sbCmdRow
-                                    anchors.fill: parent
-                                    anchors.leftMargin: Math.round(root.s(8))
-                                    anchors.rightMargin: Math.round(root.s(4))
-                                    anchors.topMargin: Math.round(root.s(4))
-                                    anchors.bottomMargin: Math.round(root.s(4))
-                                    spacing: Math.round(root.s(6))
-
-                                    PluginText {
-                                        Layout.fillWidth: true
-                                        text: root.singboxInstallCmd
-                                        textFormat: Text.PlainText
-                                        font.family: "monospace"
-                                        font.pixelSize: Math.round(root.s(10.5))
-                                        elide: Text.ElideRight
-                                    }
-
-                                    PluginIconButton {
-                                        icon: root.singboxCmdCopied ? "󰄬" : "󰆏"
-                                        size: Math.round(root.s(22))
-                                        iconFontSize: Math.round(root.s(12))
-                                        accentColor: root.themeObj ? root.themeObj.surface0 : "#313244"
-                                        textColor: root.themeObj ? (root.singboxCmdCopied ? root.themeObj.green : root.themeObj.text) : "#cdd6f4"
-                                        onClicked: if (root.main) root.main.copySingboxCmd()
-                                    }
-                                }
-                            }
+                            anchors.rightMargin: Math.round(root.s(10))
+                            text: root.t("import.singboxHint", "VLESS, Trojan, Shadowsocks, and Hysteria2 links require sing-box. Install it via your distribution's package manager.")
+                            textFormat: Text.PlainText
+                            font.pixelSize: Math.round(root.s(10.5))
+                            color: root.themeObj ? root.themeObj.subtext0 : "#a6adc8"
+                            wrapMode: Text.Wrap
                         }
                     }
 

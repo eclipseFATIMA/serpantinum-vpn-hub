@@ -33,6 +33,28 @@ SAFE_IFACE_RE = re.compile(r"^[A-Za-z0-9_.-]{1,32}$")
 VPN_IFACE_PREFIXES = ("wg", "tun", "tap", "tailscale", "mullvad", "ppp", "utun", "sing", "sb-")
 
 
+ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+
+def strip_ansi(text: str) -> str:
+    return ANSI_ESCAPE_RE.sub("", text or "").strip()
+
+
+def read_stdin_payload() -> str:
+    """Read a JSON-encoded payload line from stdin (or raw stdin if not JSON)."""
+    raw = sys.stdin.readline()
+    if not raw:
+        return ""
+    try:
+        obj = json.loads(raw)
+        if isinstance(obj, dict) and "payload" in obj:
+            return str(obj["payload"] or "")
+    except json.JSONDecodeError:
+        pass
+    rest = sys.stdin.read()
+    return raw + rest
+
+
 def emit(payload: dict, code: int = 0) -> None:
     sys.stdout.write(json.dumps(payload, ensure_ascii=False))
     sys.stdout.flush()
@@ -336,21 +358,43 @@ def scan_mullvad() -> list:
     detail = "Mullvad VPN"
     country_code = ""
     country_name = ""
-    # Parse "Connected to se-got-wg-001 in Gothenburg, Sweden"
-    m_loc = re.search(r"Connected to\s+([^\s]+)(?:\s+in\s+(.+))?", text, re.I)
-    if m_loc:
-        relay = m_loc.group(1)
-        loc_str = (m_loc.group(2) or "").strip()
-        detail = f"Mullvad · {loc_str}" if loc_str else f"Mullvad · {relay}"
+    # Current Mullvad multi-line format:
+    #   Connected
+    #       Relay:               se-got-wg-001
+    #       Visible location:    Sweden, Gothenburg. IPv4: ...
+    relay = ""
+    loc_str = ""
+    m_relay = re.search(r"^\s*Relay:\s+([^\s]+)", text, re.M | re.I)
+    m_vis = re.search(r"^\s*Visible location:\s+(.+)$", text, re.M | re.I)
+    if m_relay or m_vis:
+        if m_relay:
+            relay = m_relay.group(1).strip()
+        if m_vis:
+            loc_str = re.split(r"\.\s*(?:IPv[46]:|$)", m_vis.group(1).strip(), maxsplit=1)[0].strip().rstrip(".")
+        detail = f"Mullvad · {loc_str}" if loc_str else (f"Mullvad · {relay}" if relay else "Mullvad VPN")
         m_cc = re.match(r"^([a-z]{2})-", relay.lower())
         if m_cc:
             country_code = m_cc.group(1).upper()
         if "," in loc_str:
-            country_name = loc_str.split(",")[-1].strip()
+            country_name = loc_str.split(",")[0].strip()
         elif loc_str:
             country_name = loc_str
-    elif connecting:
-        detail = "Mullvad · Connecting"
+    else:
+        # Legacy single-line format: "Connected to se-got-wg-001 in Gothenburg, Sweden"
+        m_loc = re.search(r"Connected to\s+([^\s]+)(?:\s+in\s+(.+))?", text, re.I)
+        if m_loc:
+            relay = m_loc.group(1)
+            loc_str = (m_loc.group(2) or "").strip()
+            detail = f"Mullvad · {loc_str}" if loc_str else f"Mullvad · {relay}"
+            m_cc = re.match(r"^([a-z]{2})-", relay.lower())
+            if m_cc:
+                country_code = m_cc.group(1).upper()
+            if "," in loc_str:
+                country_name = loc_str.split(",")[-1].strip()
+            elif loc_str:
+                country_name = loc_str
+        elif connecting:
+            detail = "Mullvad · Connecting"
 
     return [{
         "id": "mullvad:main",
@@ -523,6 +567,21 @@ def _load_link_profiles(data_dir: str) -> list:
         return []
 
 
+def _find_pkexec_singbox_pid():
+    try:
+        for entry in os.listdir("/proc"):
+            if not entry.isdigit():
+                continue
+            pid = int(entry)
+            if _pid_comm(pid) == "pkexec":
+                cmdline = read_text(f"/proc/{pid}/cmdline")
+                if "singbox_run.json" in cmdline:
+                    return pid
+    except OSError:
+        pass
+    return None
+
+
 def _load_active_link(data_dir: str) -> dict:
     if not data_dir:
         return {}
@@ -536,14 +595,26 @@ def _load_active_link(data_dir: str) -> dict:
     if not isinstance(data, dict):
         return {}
     pid = _find_singbox_pid(data.get("pid"))
-    if not pid:
-        try:
-            os.unlink(path)
-        except OSError:
-            pass
-        return {}
-    data["pid"] = pid
-    return data
+    if pid:
+        if data.get("pid") != pid or data.get("starting"):
+            data["pid"] = pid
+            data["starting"] = False
+            try:
+                links.write_private_json(path, data)
+            except OSError:
+                pass
+        return data
+
+    # Process not found yet: do NOT delete state file while pkexec/startup is still pending
+    if data.get("starting") or _find_pkexec_singbox_pid():
+        started_at = float(data.get("startedAt") or 0)
+        if _find_pkexec_singbox_pid() or (started_at > 0 and (time.time() - started_at) < 120.0):
+            return {}
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
+    return {}
 
 
 def scan_link_profiles(data_dir: str) -> list:
@@ -585,29 +656,49 @@ def _singbox_has_caps(singbox_bin: str) -> bool:
     return code == 0 and "cap_net_admin" in out.lower()
 
 
-def _stop_managed_singbox(data_dir: str) -> None:
+def _stop_managed_singbox(data_dir: str) -> tuple:
+    """Stop plugin-managed sing-box and verify it actually exited before deleting state files.
+
+    Returns (ok: bool, error_code: str).
+    """
     if not data_dir:
-        return
+        return True, ""
     active_path = os.path.join(data_dir, "singbox_active.json")
     run_cfg = os.path.join(data_dir, "singbox_run.json")
     info = _load_active_link(data_dir)
-    pid = info.get("pid")
+    pid = info.get("pid") or _find_singbox_pid()
+
     if pid:
+        kill_err = ""
         try:
             os.kill(pid, signal.SIGTERM)
         except PermissionError:
-            _run_privileged(["/usr/bin/kill", "-TERM", str(pid)], timeout=10.0)
-        except OSError:
+            kill_bin = shutil.which("kill") or "/bin/kill"
+            code, out, err = _run_privileged([kill_bin, "-TERM", str(pid)], timeout=60.0)
+            if code in (126, 127):
+                kill_err = "auth_cancelled"
+            elif code != 0:
+                kill_err = strip_ansi(err or out) or "stop_failed"
+        except ProcessLookupError:
             pass
-        deadline = time.monotonic() + 2.5
-        while time.monotonic() < deadline and _pid_comm(pid) == "sing-box":
+        except OSError as exc:
+            kill_err = str(exc)
+
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline and _find_singbox_pid(pid) is not None:
             time.sleep(0.1)
+
+        if _find_singbox_pid(pid) is not None:
+            # Tunnel is STILL running — keep state files intact and report error!
+            return False, kill_err or "stop_failed"
+
     for p in (active_path, run_cfg):
         if os.path.exists(p):
             try:
                 os.unlink(p)
             except OSError:
                 pass
+    return True, ""
 
 
 def _toggle_link_profile(action: str, profile_id: str, data_dir: str) -> None:
@@ -615,8 +706,10 @@ def _toggle_link_profile(action: str, profile_id: str, data_dir: str) -> None:
         emit({"ok": False, "error": "missing_data_dir"}, 1)
 
     if action == "disconnect":
-        _stop_managed_singbox(data_dir)
-        emit({"ok": True})
+        ok, err = _stop_managed_singbox(data_dir)
+        if ok:
+            emit({"ok": True})
+        emit({"ok": False, "error": err or "stop_failed"}, 1)
 
     singbox = shutil.which("sing-box")
     if not singbox:
@@ -631,23 +724,35 @@ def _toggle_link_profile(action: str, profile_id: str, data_dir: str) -> None:
     if not target or not isinstance(target.get("outbound"), dict):
         emit({"ok": False, "error": "profile_not_found"}, 1)
 
-    _stop_managed_singbox(data_dir)
+    ok_stop, stop_err = _stop_managed_singbox(data_dir)
+    if not ok_stop:
+        emit({"ok": False, "error": stop_err or "stop_failed"}, 1)
 
     os.makedirs(data_dir, mode=0o700, exist_ok=True)
     run_cfg = os.path.join(os.path.abspath(data_dir), "singbox_run.json")
+    active_path = os.path.join(os.path.abspath(data_dir), "singbox_active.json")
     log_path = os.path.join(os.path.abspath(data_dir), "singbox.log")
     iface_name = "singbox0"
     cfg_obj = links.build_singbox_config(target["outbound"], iface_name=iface_name)
     links.write_private_json(run_cfg, cfg_obj)
 
-    # Validate config first so bad URIs fail fast with a clear error
+    # Validate config first so bad URIs fail fast with a clean ANSI-free error
     chk_code, chk_out, chk_err = run_cmd([singbox, "check", "-c", run_cfg], timeout=5.0)
     if chk_code != 0:
         try:
             os.unlink(run_cfg)
         except OSError:
             pass
-        emit({"ok": False, "error": (chk_err or chk_out or "singbox_config_invalid").strip()}, 1)
+        emit({"ok": False, "error": strip_ansi(chk_err or chk_out) or "singbox_config_invalid"}, 1)
+
+    # Write state file BEFORE starting so even a slow pkexec authentication is tracked
+    links.write_private_json(active_path, {
+        "profileId": profile_id,
+        "pid": None,
+        "iface": iface_name,
+        "starting": True,
+        "startedAt": time.time(),
+    })
 
     argv = [singbox, "run", "-c", run_cfg]
     if not _singbox_has_caps(singbox):
@@ -658,6 +763,10 @@ def _toggle_link_profile(action: str, profile_id: str, data_dir: str) -> None:
     try:
         log_fh = open(log_path, "wb")
     except OSError as exc:
+        try:
+            os.unlink(active_path)
+        except OSError:
+            pass
         emit({"ok": False, "error": str(exc)}, 1)
 
     try:
@@ -671,29 +780,35 @@ def _toggle_link_profile(action: str, profile_id: str, data_dir: str) -> None:
         )
     except OSError as exc:
         log_fh.close()
+        try:
+            os.unlink(active_path)
+        except OSError:
+            pass
         emit({"ok": False, "error": str(exc)}, 1)
     finally:
         log_fh.close()
 
     # Wait for either early failure or sing-box PID/interface startup
-    # Allow 25s when pkexec is prompting for a desktop password
     using_pkexec = argv[0].endswith("pkexec")
     sb_pid = None
-    deadline = time.monotonic() + (25.0 if using_pkexec else 2.5)
+    deadline = time.monotonic() + (60.0 if using_pkexec else 3.0)
     while time.monotonic() < deadline:
         rc = proc.poll()
         if rc is not None:
             detail = ""
             try:
-                lines = [ln.strip() for ln in read_text(log_path).splitlines() if ln.strip()]
+                lines = [strip_ansi(ln) for ln in read_text(log_path).splitlines() if strip_ansi(ln)]
                 if lines:
                     detail = lines[-1]
             except OSError:
                 pass
-            try:
-                os.unlink(run_cfg)
-            except OSError:
-                pass
+            if _find_singbox_pid() is None:
+                for p in (active_path, run_cfg):
+                    try:
+                        if os.path.exists(p):
+                            os.unlink(p)
+                    except OSError:
+                        pass
             if using_pkexec and rc in (126, 127):
                 emit({"ok": False, "error": "auth_cancelled"}, 1)
             emit({"ok": False, "error": detail or f"singbox_exited_{rc}"}, 1)
@@ -702,15 +817,16 @@ def _toggle_link_profile(action: str, profile_id: str, data_dir: str) -> None:
             break
         time.sleep(0.2)
 
-    sb_pid = sb_pid or _find_singbox_pid(proc.pid)
+    sb_pid = sb_pid or _find_singbox_pid(proc.pid if not using_pkexec else None)
     if not sb_pid:
+        # Leave singbox_active.json intact if pkexec is still open; only fail with timeout
         emit({"ok": False, "error": "singbox_start_timeout"}, 1)
 
-    active_path = os.path.join(os.path.abspath(data_dir), "singbox_active.json")
     links.write_private_json(active_path, {
         "profileId": profile_id,
         "pid": sb_pid,
         "iface": iface_name,
+        "starting": False,
     })
     emit({"ok": True, "pid": sb_pid, "iface": iface_name})
 
@@ -728,11 +844,16 @@ def cmd_import_links(data_dir: str, display_name: str, raw_payload: str) -> None
 
     added_links = 0
     added_wg = 0
+    unsupported_reason = ""
     custom_name = (display_name or "").strip()
 
     for uri in uris:
         parsed = links.parse_single_uri(uri)
         if not parsed:
+            continue
+        if parsed.get("unsupported"):
+            if not unsupported_reason:
+                unsupported_reason = str(parsed["unsupported"])
             continue
         if parsed.get("protocol") == "wireguard_uri" and parsed.get("wgConf"):
             # Import wireguard:// link directly into NetworkManager
@@ -749,8 +870,12 @@ def cmd_import_links(data_dir: str, display_name: str, raw_payload: str) -> None
                     c, out, _ = run_cmd([nmcli, "connection", "import", "type", "wireguard", "file", tmp_path], timeout=15.0)
                     if c == 0:
                         m_u = re.search(r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})", out, re.I)
-                        if m_u and nm_label:
-                            run_cmd([nmcli, "connection", "modify", "uuid", m_u.group(1), "connection.id", nm_label], timeout=5.0)
+                        if m_u:
+                            uuid = m_u.group(1)
+                            mod_args = [nmcli, "connection", "modify", "uuid", uuid, "connection.autoconnect", "no"]
+                            if nm_label:
+                                mod_args.extend(["connection.id", nm_label])
+                            run_cmd(mod_args, timeout=5.0)
                         added_wg += 1
                 finally:
                     try:
@@ -776,6 +901,8 @@ def cmd_import_links(data_dir: str, display_name: str, raw_payload: str) -> None
         added_links += 1
 
     if added_links == 0 and added_wg == 0:
+        if unsupported_reason:
+            emit({"ok": False, "error": unsupported_reason}, 1)
         emit({"ok": False, "error": "no_valid_links"}, 1)
 
     if added_links > 0:
@@ -1036,12 +1163,16 @@ def _import_via_nmcli(cfg_type: str, raw_content: str, display_name: str, source
                 emit({"ok": False, "error": "nm_openvpn_missing"}, 1)
             emit({"ok": False, "error": combined or "import_failed"}, 1)
 
-        # Extract imported UUID and rename connection.id if user specified a friendly display name
+        # Extract imported UUID, disable autoconnect so NM never auto-starts VPN on boot,
+        # and rename connection.id if user specified a friendly display name
         m_uuid = re.search(r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})", out, re.I)
         uuid = m_uuid.group(1) if m_uuid else ""
         friendly = (display_name or "").strip()
-        if uuid and friendly:
-            run_cmd([nmcli, "connection", "modify", "uuid", uuid, "connection.id", friendly], timeout=5.0)
+        if uuid:
+            mod_args = [nmcli, "connection", "modify", "uuid", uuid, "connection.autoconnect", "no"]
+            if friendly:
+                mod_args.extend(["connection.id", friendly])
+            run_cmd(mod_args, timeout=5.0)
 
         emit({"ok": True, "type": cfg_type, "uuid": uuid, "name": friendly or base_label})
     finally:
@@ -1135,7 +1266,9 @@ def cmd_delete_profile(profile_id: str, data_dir: str = "") -> None:
             emit({"ok": False, "error": "missing_data_dir"}, 1)
         active = _load_active_link(data_dir)
         if active.get("profileId") == profile_id:
-            _stop_managed_singbox(data_dir)
+            ok_stop, stop_err = _stop_managed_singbox(data_dir)
+            if not ok_stop:
+                emit({"ok": False, "error": stop_err or "stop_failed"}, 1)
         saved = [p for p in _load_link_profiles(data_dir) if p.get("id") != profile_id]
         store_path = os.path.join(os.path.abspath(data_dir), "link_profiles.json")
         links.write_private_json(store_path, saved)
@@ -1175,10 +1308,16 @@ def main() -> None:
     elif cmd == "import-file" and len(sys.argv) >= 3:
         name = sys.argv[3] if len(sys.argv) >= 4 else ""
         cmd_import_file(sys.argv[2], name)
-    elif cmd == "import-text" and len(sys.argv) >= 4:
-        cmd_import_text(sys.argv[2], sys.argv[3])
-    elif cmd == "import-links" and len(sys.argv) >= 5:
-        cmd_import_links(sys.argv[2], sys.argv[3], sys.argv[4])
+    elif cmd == "import-text" and len(sys.argv) >= 3:
+        if len(sys.argv) >= 4 and sys.argv[3] != "--stdin":
+            cmd_import_text(sys.argv[2], sys.argv[3])
+        else:
+            cmd_import_text(sys.argv[2], read_stdin_payload())
+    elif cmd == "import-links" and len(sys.argv) >= 4:
+        if len(sys.argv) >= 5 and sys.argv[4] != "--stdin":
+            cmd_import_links(sys.argv[2], sys.argv[3], sys.argv[4])
+        else:
+            cmd_import_links(sys.argv[2], sys.argv[3], read_stdin_payload())
     elif cmd == "delete" and len(sys.argv) >= 3:
         data_dir = sys.argv[3] if len(sys.argv) >= 4 else ""
         cmd_delete_profile(sys.argv[2], data_dir)

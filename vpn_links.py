@@ -87,10 +87,10 @@ def extract_country_code(label: str) -> str:
         c1, c2 = ord(chars[i]), ord(chars[i + 1])
         if 0x1F1E6 <= c1 <= 0x1F1FF and 0x1F1E6 <= c2 <= 0x1F1FF:
             return chr(65 + (c1 - 0x1F1E6)) + chr(65 + (c2 - 0x1F1E6))
-    # 2) Country / city keyword
+    # 2) Whole-word country / city keyword (never match inside words like "Jerusalem" -> "usa")
     low = label.lower()
     for kw, cc in COUNTRY_KEYWORDS.items():
-        if kw in low:
+        if re.search(rf"(?:^|[^a-z]){re.escape(kw)}(?:$|[^a-z])", low):
             return cc
     # 3) Standalone 2-letter code like "[NL]" or "DE-01" or "US 1"
     m = re.search(r"(?:^|[\s\[\(\-_|:])([A-Z]{2})(?:$|[\s\]\)\-_|:0-9])", label)
@@ -109,31 +109,42 @@ def strip_flag_prefix(label: str) -> str:
     return " ".join("".join(out).split())
 
 
-def _apply_transport(outbound: dict, net: str, params: dict) -> None:
-    net = (net or "tcp").lower()
+def _apply_transport(outbound: dict, net: str, params: dict) -> str:
+    """Apply sing-box transport settings. Returns '' on success, or error string if unsupported."""
+    net = (net or "tcp").strip().lower()
     host = params.get("host", "")
     path = params.get("path", "")
+    if net in ("", "tcp", "raw"):
+        header_type = str(params.get("headerType") or "").strip().lower()
+        if header_type and header_type != "none":
+            return f"unsupported_transport:tcp-{header_type}"
+        return ""
     if net in ("ws", "websocket"):
         tr = {"type": "ws", "path": path or "/"}
         if host:
             tr["headers"] = {"Host": host}
         outbound["transport"] = tr
-    elif net == "grpc":
+        return ""
+    if net == "grpc":
         svc = params.get("serviceName") or params.get("servicename") or path.lstrip("/")
         tr = {"type": "grpc"}
         if svc:
             tr["service_name"] = svc
         outbound["transport"] = tr
-    elif net == "httpupgrade":
+        return ""
+    if net == "httpupgrade":
         tr = {"type": "httpupgrade", "path": path or "/"}
         if host:
             tr["host"] = host
         outbound["transport"] = tr
-    elif net in ("http", "h2"):
+        return ""
+    if net in ("http", "h2"):
         tr = {"type": "http", "path": path or "/"}
         if host:
             tr["host"] = [h.strip() for h in host.split(",") if h.strip()]
         outbound["transport"] = tr
+        return ""
+    return f"unsupported_transport:{net}"
 
 
 def _build_tls(server: str, security: str, params: dict) -> dict:
@@ -183,7 +194,9 @@ def _parse_vless(uri: str):
     tls = _build_tls(u.hostname, sec, q)
     if tls:
         outbound["tls"] = tls
-    _apply_transport(outbound, q.get("type", "tcp"), q)
+    tr_err = _apply_transport(outbound, q.get("type", "tcp"), q)
+    if tr_err:
+        return {"unsupported": tr_err}
 
     detail = "VLESS · Reality" if sec == "reality" else ("VLESS · TLS" if sec == "tls" else "VLESS")
     return {"name": name, "protocol": "vless", "detail": detail, "countryCode": cc, "outbound": outbound, "uri": uri}
@@ -223,11 +236,14 @@ def _parse_vmess(uri: str):
         if j.get("alpn"):
             tls["alpn"] = [a.strip() for a in str(j.get("alpn")).split(",") if a.strip()]
         outbound["tls"] = tls
-    _apply_transport(outbound, str(j.get("net") or "tcp"), {
+    tr_err = _apply_transport(outbound, str(j.get("net") or "tcp"), {
         "host": str(j.get("host") or ""),
         "path": str(j.get("path") or ""),
         "serviceName": str(j.get("path") or ""),
+        "headerType": str(j.get("type") or ""),
     })
+    if tr_err:
+        return {"unsupported": tr_err}
     return {"name": name, "protocol": "vmess", "detail": "VMess", "countryCode": cc, "outbound": outbound, "uri": uri}
 
 
@@ -252,7 +268,9 @@ def _parse_trojan(uri: str):
     tls = _build_tls(u.hostname, sec, q)
     if tls:
         outbound["tls"] = tls
-    _apply_transport(outbound, q.get("type", "tcp"), q)
+    tr_err = _apply_transport(outbound, q.get("type", "tcp"), q)
+    if tr_err:
+        return {"unsupported": tr_err}
     return {"name": name, "protocol": "trojan", "detail": "Trojan", "countryCode": cc, "outbound": outbound, "uri": uri}
 
 
@@ -261,8 +279,13 @@ def _parse_ss(uri: str):
     frag = ""
     if "#" in body:
         body, frag = body.split("#", 1)
+    query_str = ""
     if "?" in body:
-        body = body.split("?", 1)[0]
+        body, query_str = body.split("?", 1)
+    if query_str:
+        q = urllib.parse.parse_qs(query_str, keep_blank_values=True)
+        if q.get("plugin") and any(str(v).strip() != "" for v in q["plugin"]):
+            return {"unsupported": "unsupported_ss_plugin"}
 
     method = ""
     password = ""
