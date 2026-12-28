@@ -22,7 +22,7 @@ A unified VPN toggle and live tunnel monitor for the [Serpantinum](https://githu
 - **Anchored popup:**
   - 1-click switching between any detected profiles across all providers.
   - **Built-in profile setup (`+` button):**
-    - **Paste Link (Happ / v2rayN style):** paste `vless://` (including Reality), `vmess://`, `trojan://`, `ss://`, `hy2://` / `hysteria2://`, `tuic://`, `wireguard://`, or an `https://` / `happ://add/...` subscription URL (auto-decodes base64 subscriptions, detects country flags, stores profiles with `0600` permissions inside the plugin's private data directory, and routes system traffic via `sing-box` TUN).
+    - **Paste Link (Happ / v2rayN style):** paste `vless://` (including Reality), `vmess://`, `trojan://`, `ss://`, `hy2://` / `hysteria2://`, `tuic://`, `wireguard://`, or an `https://` / `happ://add/...` subscription URL (auto-decodes base64 subscriptions, detects country flags, stores profiles with `0600` permissions inside the plugin's private data directory, and routes system traffic via `sing-box` TUN). Note: disconnect active link (`sing-box`) profiles before disabling or removing the plugin so the tunnel does not keep running in the background.
     - **From file / Paste config:** import WireGuard (`.conf`) or OpenVPN (`.ovpn`) configs into NetworkManager via `nmcli`, or pick auto-discovered files in `~/Downloads` & home folder. Delete profiles with 2-click confirmation.
   - Public IP & country display with 1-click copy, tunnel latency (ping), and live RX/TX traffic counters from `/sys/class/net/<iface>/statistics/`.
 - **Drop notification:** sends a desktop notification if an active VPN disconnects unexpectedly (not triggered on manual disconnect).

@@ -325,8 +325,16 @@ PluginMain {
                 busy = true;
                 busyProfileId = profileId;
                 var g1 = _life;
-                plugin.exec(["python3", backendPath, "disconnect", oldId, plugin.dataDir], function () {
+                plugin.exec(["python3", backendPath, "disconnect", oldId, plugin.dataDir], function (code, stdout) {
                     if (!g1.alive) return;
+                    if (code !== 0) {
+                        busy = false;
+                        busyProfileId = "";
+                        _markUserToggle();
+                        _setActionErrorFromOutput(stdout);
+                        statusDebounceTimer.restart();
+                        return;
+                    }
                     _execProfileAction("connect", profileId);
                 });
                 return true;
@@ -349,6 +357,24 @@ PluginMain {
         return true;
     }
 
+    function _setActionErrorFromOutput(stdout) {
+        var errMsg = "";
+        try {
+            var parsed = JSON.parse(stdout);
+            if (parsed && parsed.error) errMsg = String(parsed.error);
+        } catch (e) {}
+        if (errMsg === "singbox_missing") {
+            singboxInstalled = false;
+            actionError = _t("error.singboxMissing", "Install sing-box from your package manager to connect VLESS / Trojan / Shadowsocks / Hysteria2 links.");
+        } else if (errMsg === "auth_cancelled") {
+            actionError = _t("error.authCancelled", "Authentication cancelled.");
+        } else if (errMsg === "stop_failed") {
+            actionError = _t("error.stopFailed", "Could not stop sing-box tunnel. It is still running.");
+        } else {
+            actionError = errMsg !== "" ? errMsg : _t("error.toggleFailed", "Could not change VPN state.");
+        }
+    }
+
     function _execProfileAction(action, profileId) {
         var guard = _life;
         plugin.exec(["python3", backendPath, action, profileId, plugin.dataDir], function (code, stdout) {
@@ -357,21 +383,7 @@ PluginMain {
             busyProfileId = "";
             _markUserToggle();
             if (code !== 0) {
-                var errMsg = "";
-                try {
-                    var parsed = JSON.parse(stdout);
-                    if (parsed && parsed.error) errMsg = String(parsed.error);
-                } catch (e) {}
-                if (errMsg === "singbox_missing") {
-                    singboxInstalled = false;
-                    actionError = _t("error.singboxMissing", "Install sing-box from your package manager to connect VLESS / Trojan / Shadowsocks / Hysteria2 links.");
-                } else if (errMsg === "auth_cancelled") {
-                    actionError = _t("error.authCancelled", "Authentication cancelled.");
-                } else if (errMsg === "stop_failed") {
-                    actionError = _t("error.stopFailed", "Could not stop sing-box tunnel. It is still running.");
-                } else {
-                    actionError = errMsg !== "" ? errMsg : _t("error.toggleFailed", "Could not change VPN state.");
-                }
+                _setActionErrorFromOutput(stdout);
             } else {
                 actionError = "";
             }
@@ -780,9 +792,6 @@ PluginMain {
         userToggleResetTimer.stop();
         ipCopiedTimer.stop();
         statsTimer.stop();
-        if (plugin && canExec && activeProfile && String(activeProfile.id || "").indexOf("link:") === 0) {
-            plugin.exec(["python3", backendPath, "disconnect", activeProfile.id, plugin.dataDir], null);
-        }
     }
 
     Component.onDestruction: {
