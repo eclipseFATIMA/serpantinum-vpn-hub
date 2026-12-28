@@ -1,0 +1,83 @@
+{
+    "name": "VPN hub",
+    "description": "Единый переключатель и монитор VPN для WireGuard, NetworkManager, Tailscale, Mullvad, OpenVPN и sing-box",
+    "bar": {
+        "name": "VPN hub",
+        "variantPill": "Пилюля со статусом",
+        "variantIcon": "Только иконка",
+        "tooltipOff": "VPN отключён",
+        "tooltipHint": "ЛКМ: профили · СКМ: переключить"
+    },
+    "settings": {
+        "lookupPublicIp": "Показывать публичный IP и флаг страны",
+        "lookupPublicIpDesc": "Определять внешний IP и страну при подключении или отключении VPN",
+        "notifyOnDrop": "Уведомлять при обрыве VPN",
+        "notifyOnDropDesc": "Отправлять уведомление, если активное VPN-соединение оборвалось само",
+        "showSpeedInBar": "Показывать скорость на панели",
+        "showSpeedInBarDesc": "Отображать текущую скорость загрузки рядом с флагом в пилюле при активном VPN",
+        "showIpInTooltip": "Показывать IP при наведении",
+        "showIpInTooltipDesc": "Показывать внешний IP и страну во всплывающей подсказке модуля на панели",
+        "pingHost": "Хост для пинга",
+        "pingHostDesc": "IP-адрес или домен для замера задержки туннеля"
+    },
+    "popup": {
+        "title": "VPN hub",
+        "connecting": "Обновление соединения...",
+        "disconnected": "Отключён",
+        "checkingIp": "Проверка IP...",
+        "protected": "Туннель активен",
+        "unprotected": "Прямое подключение",
+        "ipHidden": "Проверка IP выкл.",
+        "connect": "Включить",
+        "disconnect": "Отключить",
+        "ping": "Пинг",
+        "download": "Вход",
+        "upload": "Исход",
+        "on": "Вкл",
+        "off": "Выкл",
+        "loading": "Поиск VPN-профилей...",
+        "empty": "VPN-профилей пока нет. Вставьте ссылку (VLESS, Trojan, SS, Hysteria2, подписку как в Happ) или файл .conf / .ovpn прямо здесь."
+    },
+    "import": {
+        "title": "Добавить VPN-профиль",
+        "subtitle": "Ссылка (Happ / VLESS / подписка), .conf или .ovpn",
+        "addBtn": "Добавить VPN-профиль",
+        "tabLink": "Ссылка",
+        "tabFile": "Файл",
+        "tabPaste": "Конфиг",
+        "namePlaceholder": "Название профиля (необязательно, напр. Нидерланды)",
+        "linkPlaceholder": "Вставьте vless://, trojan://, ss://, hy2://, vmess://, tuic://, wireguard:// или URL подписки (https://... / happ://add/...)",
+        "singboxHint": "Для ссылок VLESS / Trojan / SS / Hysteria2 нужен sing-box:",
+        "submitLink": "Добавить по ссылке",
+        "pathPlaceholder": "Путь к .conf или .ovpn (напр. ~/Downloads/wg0.conf)",
+        "foundLocal": "Найдено в Загрузках и домашней папке:",
+        "importShort": "Добавить",
+        "noLocalFiles": "Укажите путь к файлу .conf или .ovpn выше или переключитесь на «Ссылка» / «Конфиг».",
+        "importing": "Импорт...",
+        "submitFile": "Импортировать профиль",
+        "pastePlaceholder": "[Interface]\nPrivateKey = ...\nAddress = 10.0.0.2/32\n\n[Peer]\nPublicKey = ...\nEndpoint = host:51820\nAllowedIPs = 0.0.0.0/0",
+        "submitPaste": "Сохранить и добавить",
+        "errNotFound": "Файл не найден. Проверьте путь.",
+        "errFormat": "Не похоже на корректный конфиг WireGuard (.conf) или OpenVPN (.ovpn).",
+        "errOvpnPlugin": "Для импорта .ovpn установите networkmanager-openvpn (WireGuard работает сразу без доп. пакетов).",
+        "errNmcli": "Для импорта профилей требуется NetworkManager (nmcli).",
+        "errEmpty": "Сначала вставьте текст конфигурации WireGuard или OpenVPN.",
+        "errTooLarge": "Файл конфигурации слишком большой.",
+        "errBadLink": "Поддерживаемые VPN-ссылки не найдены (vless://, vmess://, trojan://, ss://, hy2://, tuic://, wireguard://).",
+        "errSubFetch": "Не удалось загрузить ссылку подписки.",
+        "errNoNetwork": "Для загрузки ссылки подписки требуется разрешение «Сеть».",
+        "errGeneric": "Не удалось импортировать VPN-профиль."
+    },
+    "notif": {
+        "droppedTitle": "VPN отключился",
+        "droppedBody": "Соединение «{name}» неожиданно оборвалось."
+    },
+    "error": {
+        "noExec": "Требуется разрешение на выполнение команд.",
+        "toggleFailed": "Не удалось переключить VPN.",
+        "noProfiles": "VPN-профили не найдены.",
+        "deleteFailed": "Не удалось удалить VPN-профиль.",
+        "singboxMissing": "Установите sing-box для подключения по ссылкам VLESS / Trojan / Shadowsocks / Hysteria2 (sudo pacman -S sing-box).",
+        "authCancelled": "Аутентификация отменена."
+    }
+}

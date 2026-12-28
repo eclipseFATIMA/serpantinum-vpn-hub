@@ -1,1 +1,83 @@
-{}
+{
+    "name": "VPN hub",
+    "description": "Unified VPN toggle and live monitor for WireGuard, NetworkManager, Tailscale, Mullvad, OpenVPN, and sing-box",
+    "bar": {
+        "name": "VPN hub",
+        "variantPill": "Status pill",
+        "variantIcon": "Icon only",
+        "tooltipOff": "VPN disconnected",
+        "tooltipHint": "Left-click: profiles · Middle-click: toggle"
+    },
+    "settings": {
+        "lookupPublicIp": "Show public IP and country flag",
+        "lookupPublicIpDesc": "Look up your public IP and country code when the VPN connects or disconnects",
+        "notifyOnDrop": "Notify on unexpected disconnect",
+        "notifyOnDropDesc": "Send a desktop notification if an active VPN connection drops on its own",
+        "showSpeedInBar": "Show live speed in bar",
+        "showSpeedInBarDesc": "Display current download speed next to the flag in the bar pill while connected",
+        "showIpInTooltip": "Show IP in hover tooltip",
+        "showIpInTooltipDesc": "Include public IP address and country in the top bar hover tooltip",
+        "pingHost": "Ping host",
+        "pingHostDesc": "IP address or hostname used to measure tunnel latency"
+    },
+    "popup": {
+        "title": "VPN hub",
+        "connecting": "Updating connection...",
+        "disconnected": "Disconnected",
+        "checkingIp": "Checking IP...",
+        "protected": "Tunnel active",
+        "unprotected": "Direct connection",
+        "ipHidden": "IP lookup off",
+        "connect": "Connect",
+        "disconnect": "Disconnect",
+        "ping": "Ping",
+        "download": "Down",
+        "upload": "Up",
+        "on": "On",
+        "off": "Off",
+        "loading": "Checking VPN profiles...",
+        "empty": "No VPN profiles yet. Paste a VPN link (VLESS, Trojan, SS, Hysteria2, subscription) or import a .conf / .ovpn file right here."
+    },
+    "import": {
+        "title": "Add VPN profile",
+        "subtitle": "Link (Happ / VLESS / sub), .conf or .ovpn",
+        "addBtn": "Add VPN profile",
+        "tabLink": "Link",
+        "tabFile": "File",
+        "tabPaste": "Config",
+        "namePlaceholder": "Profile name (optional, e.g. Netherlands)",
+        "linkPlaceholder": "Paste vless://, trojan://, ss://, hy2://, vmess://, tuic://, wireguard:// or subscription URL (https://... / happ://add/...)",
+        "singboxHint": "VLESS / Trojan / SS / Hysteria2 links require sing-box:",
+        "submitLink": "Add from link",
+        "pathPlaceholder": "Path to .conf or .ovpn (e.g. ~/Downloads/wg0.conf)",
+        "foundLocal": "Found in Downloads & home folder:",
+        "importShort": "Add",
+        "noLocalFiles": "Enter a path to a .conf or .ovpn file above, or switch to \"Link\" or \"Config\".",
+        "importing": "Importing...",
+        "submitFile": "Import profile",
+        "pastePlaceholder": "[Interface]\nPrivateKey = ...\nAddress = 10.0.0.2/32\n\n[Peer]\nPublicKey = ...\nEndpoint = host:51820\nAllowedIPs = 0.0.0.0/0",
+        "submitPaste": "Save & add profile",
+        "errNotFound": "File not found. Check the path.",
+        "errFormat": "Not a valid WireGuard (.conf) or OpenVPN (.ovpn) config.",
+        "errOvpnPlugin": "Install networkmanager-openvpn to import .ovpn files (WireGuard works out of the box).",
+        "errNmcli": "NetworkManager (nmcli) is required to import profiles.",
+        "errEmpty": "Paste a WireGuard or OpenVPN configuration first.",
+        "errTooLarge": "Config file is too large.",
+        "errBadLink": "No supported VPN links found (vless://, vmess://, trojan://, ss://, hy2://, tuic://, wireguard://).",
+        "errSubFetch": "Could not download subscription link.",
+        "errNoNetwork": "Network permission is required to download subscription links.",
+        "errGeneric": "Could not import VPN profile."
+    },
+    "notif": {
+        "droppedTitle": "VPN disconnected",
+        "droppedBody": "{name} disconnected unexpectedly."
+    },
+    "error": {
+        "noExec": "Command execution permission is required.",
+        "toggleFailed": "Could not change VPN state.",
+        "noProfiles": "No VPN profiles found.",
+        "deleteFailed": "Could not delete VPN profile.",
+        "singboxMissing": "Install sing-box to connect VLESS / Trojan / Shadowsocks / Hysteria2 links (sudo pacman -S sing-box).",
+        "authCancelled": "Authentication cancelled."
+    }
+}
