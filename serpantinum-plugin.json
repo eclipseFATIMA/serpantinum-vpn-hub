@@ -1,0 +1,100 @@
+{
+    "schema": 1,
+    "id": "eclipsefatima.vpn-hub",
+    "name": "@name",
+    "version": "1.0.0",
+    "description": "@description",
+    "authors": [
+        "eclipsefatima"
+    ],
+    "license": "MIT",
+    "tags": [
+        "vpn",
+        "wireguard",
+        "networkmanager",
+        "tailscale",
+        "mullvad",
+        "openvpn",
+        "sing-box",
+        "network",
+        "privacy",
+        "bar"
+    ],
+    "serpantinum": ">=2.8.0",
+    "api": 1,
+    "icon": "󰦝",
+    "i18n": "i18n",
+    "permissions": [
+        "exec",
+        "network"
+    ],
+    "main": "Main.qml",
+    "contributes": {
+        "barModules": [
+            {
+                "id": "vpn-hub",
+                "name": "@bar.name",
+                "icon": "󰦝",
+                "defaultVariant": "pill",
+                "variants": {
+                    "pill": {
+                        "name": "@bar.variantPill",
+                        "icon": "󰦝",
+                        "face": "BarVpn.qml"
+                    },
+                    "icon": {
+                        "name": "@bar.variantIcon",
+                        "icon": "󰦝",
+                        "face": "BarVpn.qml"
+                    }
+                }
+            }
+        ],
+        "popups": [
+            {
+                "id": "vpn-hub",
+                "file": "VpnPopup.qml",
+                "width": 360,
+                "height": 490,
+                "anchor": "bar"
+            }
+        ],
+        "settings": [
+            {
+                "key": "lookupPublicIp",
+                "type": "switch",
+                "default": true,
+                "label": "@settings.lookupPublicIp",
+                "description": "@settings.lookupPublicIpDesc"
+            },
+            {
+                "key": "notifyOnDrop",
+                "type": "switch",
+                "default": true,
+                "label": "@settings.notifyOnDrop",
+                "description": "@settings.notifyOnDropDesc"
+            },
+            {
+                "key": "showSpeedInBar",
+                "type": "switch",
+                "default": false,
+                "label": "@settings.showSpeedInBar",
+                "description": "@settings.showSpeedInBarDesc"
+            },
+            {
+                "key": "showIpInTooltip",
+                "type": "switch",
+                "default": true,
+                "label": "@settings.showIpInTooltip",
+                "description": "@settings.showIpInTooltipDesc"
+            },
+            {
+                "key": "pingHost",
+                "type": "text",
+                "default": "1.1.1.1",
+                "label": "@settings.pingHost",
+                "description": "@settings.pingHostDesc"
+            }
+        ]
+    }
+}
